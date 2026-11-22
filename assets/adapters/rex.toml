@@ -42,6 +42,23 @@ if [ -f "$F" ]; then
   for c in $clients; do
     "$REX" -C "$c" do client.theme.import path="$F" || exit 1
   done
+  # The import selects the theme only for Rex's current appearance. Select it
+  # for both, so a light theme still shows after macOS switches to light.
+  id=""
+  for i in 1 2 3 4 5; do
+    id=$(osascript -l JavaScript -e '
+      ObjC.import("Foundation");
+      const d = $.NSUserDefaults.alloc.initWithSuiteName("com.superlogical.rex").dataForKey("Workspace.customThemes");
+      const t = d.isNil() ? null : JSON.parse($.NSString.alloc.initWithDataEncoding(d, $.NSUTF8StringEncoding).js).find(t => t.name === "omarchy");
+      t ? t.id : ""' 2>/dev/null)
+    [ -n "$id" ] && break
+    sleep 0.2
+  done
+  [ -n "$id" ] || { echo "imported, but the omarchy theme ID was not found" >&2; exit 1; }
+  for c in $clients; do
+    "$REX" -C "$c" do client.setting.themes.dark.palette value="$id" || exit 1
+    "$REX" -C "$c" do client.setting.themes.light.palette value="$id" || exit 1
+  done
 elif [ -f "$P" ]; then
   dark=$(sed -n 's/^dark=//p' "$P")
   light=$(sed -n 's/^light=//p' "$P")
