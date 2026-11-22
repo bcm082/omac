@@ -65,7 +65,7 @@ GitHub basecamp/omarchy                omac                       your Mac
 | `internal/app/app.go` | Config (`~/.config/omac/config.toml`), state (`~/.local/state/omac/current.toml`), `Apply()` orchestration, `Undo()`, `TrackSeen()` (new-theme badges, `seen.toml`) |
 | `internal/scan/discover.go` | Finds apps that look themeable but have no adapter; `Scaffold()` writes a starter adapter |
 | `internal/tui/tui.go` | Bubble Tea UI: Themes / Apps / Discover tabs, wallpaper picker, new-theme badges, live apply progress, results, undo |
-| `assets/adapters/*.toml` | 26 built-in adapters (embedded with `go:embed`) |
+| `assets/adapters/*.toml` | 27 built-in adapters (embedded with `go:embed`) |
 | `assets/templates/*.tpl` | Templates for apps Omarchy does not cover |
 
 ## How an apply runs
@@ -191,6 +191,7 @@ What each app reads, and how the format was confirmed:
 | cliamp | `~/.config/cliamp/themes/omac.toml` + `theme = "omac"` (the name `omarchy` might clash with a built-in; `default` is reserved) | restart / press `t` |
 | superfile | `<cfgdir>/theme/omarchy.toml` + `theme` in `<cfgdir>/config.toml`, cfgdir = `~/Library/Application Support/superfile` (or `~/.config/superfile`). `code_syntax_highlight` takes a Chroma style name → `{{ chroma_style }}` | restart spf |
 | obsidian | Omarchy's obsidian.css into every vault in `~/Library/Application Support/obsidian/obsidian.json` | select "Omarchy" once per vault |
+| rex | Ghostty-format theme at `generated/rex/omarchy`, imported with `rex do client.theme.import` into every local Rex app. Rex keeps its own copy of the colors in its preferences (`Workspace.customThemes`); re-importing the same file name updates that theme in place and selects it. The selected IDs (`Workspace.darkThemeID`/`lightThemeID`) aren't a file, so the first apply records them in `~/.local/state/omac/rex-previous` and undo selects them again once the theme file is gone. Needs Remote Control on (Settings > Rex Server). Light themes untested | re-import (the reload) |
 | kitty, alacritty, helix, fish | adapters ready, apps not installed here | — |
 
 Things that just follow Ghostty's 16 ANSI colors and need no adapter: most
@@ -308,6 +309,7 @@ Files and folders omac owns:
 ~/.cache/omac/                       index.json + blobs/ (safe to delete)
 ~/.local/state/omac/current.toml     applied theme + wallpaper index
 ~/.local/state/omac/seen.toml        first-seen time per theme ("new" badges)
+~/.local/state/omac/rex-previous     Rex theme IDs from before omac (restored by undo)
 ~/.local/state/omac/backups/         undo history
 ~/.local/share/omac/wallpapers/      converted wallpapers
 ```

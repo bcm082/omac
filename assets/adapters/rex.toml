@@ -1,0 +1,54 @@
+name = "rex"
+description = "Rex terminal theme, imported from a Ghostty theme file"
+support = "partial"
+hint = "Needs Remote Control on in Rex Settings > Rex Server."
+
+[detect]
+apps = ["Rex.app"]
+
+# Rex imports Ghostty theme files and keeps its own copy of the colors in its
+# preferences. Re-importing a file with the same name ("omarchy") updates that
+# custom theme in place and selects it, so every apply imports again.
+[[steps]]
+kind = "write"
+template = "omarchy:ghostty.conf.tpl"
+theme_file = "ghostty.conf"
+target = "~/.config/omac/generated/rex/omarchy"
+
+# Rex's selected theme is not a file, so omac's backups can't restore it.
+# Before the first import this records the theme IDs Rex had in
+# ~/.local/state/omac/rex-previous. After undo:
+#   - the theme file is back to an earlier omac theme: import that one;
+#   - the theme file is gone (undo reached the start): select the recorded
+#     IDs again and forget them.
+[[steps]]
+kind = "cmd"
+reload = true
+optional = true
+run = '''
+F="$HOME/.config/omac/generated/rex/omarchy"
+P="$HOME/.local/state/omac/rex-previous"
+REX=$(command -v rex) || REX="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+JQ=$(command -v jq) || JQ=/opt/homebrew/bin/jq
+clients=$("$REX" client ls --json | "$JQ" -r '.clients[] | select(.info.kind == "app" and .principal.transport == "unix") | .client_id') || exit 1
+[ -n "$clients" ] || { echo "Rex app is not running" >&2; exit 1; }
+if [ -f "$F" ]; then
+  if [ ! -f "$P" ]; then
+    mkdir -p "$(dirname "$P")"
+    printf 'dark=%s\nlight=%s\n' \
+      "$(defaults read com.superlogical.rex Workspace.darkThemeID 2>/dev/null)" \
+      "$(defaults read com.superlogical.rex Workspace.lightThemeID 2>/dev/null)" > "$P"
+  fi
+  for c in $clients; do
+    "$REX" -C "$c" do client.theme.import path="$F" || exit 1
+  done
+elif [ -f "$P" ]; then
+  dark=$(sed -n 's/^dark=//p' "$P")
+  light=$(sed -n 's/^light=//p' "$P")
+  for c in $clients; do
+    [ -z "$dark" ] || "$REX" -C "$c" do client.setting.themes.dark.palette value="$dark"
+    [ -z "$light" ] || "$REX" -C "$c" do client.setting.themes.light.palette value="$light"
+  done
+  rm -f "$P"
+fi
+'''

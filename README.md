@@ -3,7 +3,7 @@
 Apply [Omarchy](https://github.com/basecamp/omarchy) themes to macOS: wallpaper,
 light/dark mode, Ghostty, Neovim, btop, Claude Code, opencode, Zed, tmux,
 lazygit, starship, herdr, yazi, zsh, fzf, Codex, Gemini, glow, fastfetch,
-cliamp, Obsidian (plus kitty, Alacritty, Helix and fish when installed).
+cliamp, Obsidian, Rex (plus kitty, Alacritty, Helix and fish when installed).
 
 Themes come straight from the Omarchy repo on GitHub. Each theme's
 `colors.toml` is rendered through Omarchy's own templates where they exist
@@ -62,7 +62,7 @@ shell/tmux config through marked blocks (`# >>> omac:<id> >>>`).
 ## Adding an app
 
 Drop a TOML file in `~/.config/omac/adapters/` (same name as a built-in
-overrides it). `assets/adapters/` has 26 examples.
+overrides it). `assets/adapters/` has 27 examples.
 
 ```toml
 name = "myapp"
