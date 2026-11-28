@@ -21,7 +21,13 @@ import (
 
 const (
 	OmarchyRepo = "basecamp/omarchy"
-	indexTTL    = 24 * time.Hour
+	// Since Omarchy's quattro branch the built-in themes' stills live here,
+	// one folder per theme, instead of in themes/<name>/backgrounds/.
+	BackgroundsRepo = "omacom/omarchy-themes-backgrounds"
+	indexTTL        = 24 * time.Hour
+	// indexVersion is bumped when the index layout changes, so caches written
+	// by an older omac are refetched instead of trusted for a day.
+	indexVersion = 2
 )
 
 // Theme is one theme folder in a GitHub repo.
@@ -32,6 +38,9 @@ type Theme struct {
 	Dir    string            `json:"dir"`   // folder inside the repo ("" for repo-root themes)
 	Files  map[string]string `json:"files"` // path relative to Dir -> blob sha
 	Extra  bool              `json:"extra"` // came from extra_themes rather than Omarchy
+	// Remote holds theme files that live in another repo, keyed like Files
+	// ("backgrounds/1-fury.jpg"). Files wins when a theme ships its own.
+	Remote map[string]Entry `json:"remote,omitempty"`
 
 	palette Palette
 }
@@ -42,6 +51,7 @@ type Entry struct {
 }
 
 type Index struct {
+	Version   int              `json:"version"`
 	Fetched   time.Time        `json:"fetched"`
 	Themes    []*Theme         `json:"themes"`
 	Templates map[string]Entry `json:"templates"` // "ghostty.conf.tpl" -> entry
@@ -57,6 +67,9 @@ func LoadIndex(force bool, extraRepos []string) (*Index, error) {
 		if json.Unmarshal(data, &ix) == nil {
 			cached = &ix
 		}
+	}
+	if cached != nil && cached.Version != indexVersion {
+		cached = nil // old layout; e.g. lacks the backgrounds repo
 	}
 	if cached != nil && !force && time.Since(cached.Fetched) < indexTTL && sameExtras(cached, extraRepos) {
 		return cached, nil
@@ -119,7 +132,7 @@ func fetchIndex(extraRepos []string) (*Index, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing Omarchy themes: %w", err)
 	}
-	ix := &Index{Fetched: time.Now(), Templates: map[string]Entry{}}
+	ix := &Index{Version: indexVersion, Fetched: time.Now(), Templates: map[string]Entry{}}
 	byName := map[string]*Theme{}
 	for _, e := range tr.Tree {
 		if e.Type != "blob" {
@@ -145,6 +158,11 @@ func fetchIndex(extraRepos []string) (*Index, error) {
 			ix.Themes = append(ix.Themes, t)
 		}
 	}
+	// Wallpapers are optional: without them themes still apply, so a failure
+	// here only costs the backgrounds.
+	if bb, btr, err := fetchTree(BackgroundsRepo); err == nil {
+		addBackgrounds(byName, BackgroundsRepo, bb, btr)
+	}
 
 	for _, r := range extraRepos {
 		repo := normalizeRepo(r)
@@ -167,6 +185,29 @@ func fetchIndex(extraRepos []string) (*Index, error) {
 	}
 	sort.Slice(ix.Themes, func(i, j int) bool { return ix.Themes[i].Name < ix.Themes[j].Name })
 	return ix, nil
+}
+
+// addBackgrounds maps <theme>/<file> in a backgrounds repo onto that theme's
+// backgrounds/<file>, leaving alone any file the theme ships itself.
+func addBackgrounds(byName map[string]*Theme, repo, branch string, tr treeResp) {
+	for _, e := range tr.Tree {
+		if e.Type != "blob" {
+			continue
+		}
+		name, file, ok := strings.Cut(e.Path, "/")
+		t := byName[name]
+		if !ok || t == nil || strings.Contains(file, "/") {
+			continue
+		}
+		rel := "backgrounds/" + file
+		if _, own := t.Files[rel]; own {
+			continue
+		}
+		if t.Remote == nil {
+			t.Remote = map[string]Entry{}
+		}
+		t.Remote[rel] = Entry{Repo: repo, Branch: branch, Path: e.Path, Sha: e.Sha}
+	}
 }
 
 func (ix *Index) Find(name string) *Theme {
@@ -192,15 +233,23 @@ func (ix *Index) Template(name string) (string, error) {
 	return string(b), err
 }
 
-func (t *Theme) Has(rel string) bool { _, ok := t.Files[rel]; return ok }
+func (t *Theme) Has(rel string) bool {
+	if _, ok := t.Files[rel]; ok {
+		return true
+	}
+	_, ok := t.Remote[rel]
+	return ok
+}
 
 // Fetch downloads one theme file into the blob cache and returns its local path.
 func (t *Theme) Fetch(rel string) (string, error) {
-	sha, ok := t.Files[rel]
-	if !ok {
-		return "", fmt.Errorf("theme %s has no %s", t.Name, rel)
+	if sha, ok := t.Files[rel]; ok {
+		return fetchBlob(t.Repo, t.Branch, path.Join(t.Dir, rel), sha)
 	}
-	return fetchBlob(t.Repo, t.Branch, path.Join(t.Dir, rel), sha)
+	if e, ok := t.Remote[rel]; ok {
+		return fetchBlob(e.Repo, e.Branch, e.Path, e.Sha)
+	}
+	return "", fmt.Errorf("theme %s has no %s", t.Name, rel)
 }
 
 func (t *Theme) Read(rel string) (string, error) {
@@ -228,12 +277,20 @@ func (t *Theme) Palette() (Palette, error) {
 // Backgrounds lists wallpaper paths (relative to the theme) in display order.
 func (t *Theme) Backgrounds() []string {
 	var out []string
-	for rel := range t.Files {
-		if strings.HasPrefix(rel, "backgrounds/") {
+	add := func(rel string) {
+		if rest, ok := strings.CutPrefix(rel, "backgrounds/"); ok && !strings.Contains(rest, "/") {
 			switch strings.ToLower(path.Ext(rel)) {
 			case ".jpg", ".jpeg", ".png", ".webp", ".heic":
 				out = append(out, rel)
 			}
+		}
+	}
+	for rel := range t.Files {
+		add(rel)
+	}
+	for rel := range t.Remote {
+		if _, own := t.Files[rel]; !own {
+			add(rel)
 		}
 	}
 	sort.Strings(out)
